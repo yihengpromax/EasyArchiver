@@ -1,0 +1,42 @@
+{
+  "product": {
+    "name": "EasyArchiver",
+    "company": "YH",
+    "version": "1.0.0",
+    "windowTitle": "EasyArchiver 压缩工具",
+    "about": "轻量压缩解压工具：拖拽文件夹即可打包，双击压缩包即可解开。"
+  },
+
+  "edition": {
+    "unlockKeyword": "gen",
+    "lockKeyword": "cus",
+    "allowUnlock": true
+  },
+
+  "custom": {
+    "extension": ".fwpkg",
+    "format": "7z",
+    "allowPassword": false,
+    "allowFormatChoice": false,
+    "allowUpdate": false,
+    "maxItems": 0
+  },
+
+  "general": {
+    "formats": ["zip", "7z", "tar", "gz", "bz2", "xz"]
+  },
+
+  "behavior": {
+    "extractToSubfolder": true,
+    "openFolderAfterExtract": true,
+    "deleteToRecycleBin": true,
+    "showHiddenFiles": false,
+    "askBeforeOverwrite": true
+  },
+
+  "ui": {
+    "accent": "#2F6FEB",
+    "fontFamily": "Microsoft YaHei UI",
+    "fontSize": 9
+  }
+}

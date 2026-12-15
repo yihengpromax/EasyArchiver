@@ -1,0 +1,16 @@
+--- a/src/bitarchiveitem.cpp
++++ b/src/bitarchiveitem.cpp
+@@ -75,7 +75,12 @@
+         return tstring{};
+     }
+     const BitPropVariant extension = itemProperty( BitProperty::Extension );
+-    return extension.isEmpty() ? filesystem::fsutil::extension( name() ) : extension.getString();
++    // PATCH(EasyArchiver): tstring is UTF-8; pass it through tstringToPath() instead of
++    // letting std::filesystem::path decode it with the ANSI code page (throws error 1113
++    // for names that are not valid in the system code page).
++    return extension.isEmpty()
++               ? filesystem::fsutil::extension( tstringToPath( name() ) )
++               : extension.getString();
+ }
+ 
+ auto BitArchiveItem::path() const -> tstring {

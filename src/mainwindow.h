@@ -1,88 +1,194 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include "archivetask.h"
+
+#include <QElapsedTimer>
 #include <QMainWindow>
-#include <QFileIconProvider>
+#include <QStringList>
 
-
-
-QT_BEGIN_NAMESPACE
-namespace Ui {
-class MainWindow;
-}
-QT_END_NAMESPACE
-
-
-namespace Sth
-{
-// QFileSystemModel 列序：Name / Size / Type / Date Modified
-constexpr int kNameColumn = 0;
-constexpr int kTypeColumn = 2;
-constexpr int kNameColumnWidth = 180;
-constexpr int kTypeColumnWidth = 150;
-
-// 作下拉列表用时去掉左侧分支连接线
-constexpr auto kComboViewStyle = R"(
-QTreeView::branch {
-    border-image: none;
-    image: none;
-})";
-}
-
-
-
+class QComboBox;
+class QFileIconProvider;
 class QFileSystemModel;
-class QStandardItemModel;
+class QLabel;
+class QLineEdit;
+class QAction;
+class QMenu;
+class QModelIndex;
+class QProgressBar;
+class QPushButton;
+class QSortFilterProxyModel;
 class QStandardItem;
+class QStandardItemModel;
+class QToolButton;
 class QTreeView;
-class CEasyArchiver;
+class QTreeWidget;
+class QPlainTextEdit;
+
+class ArchiverInfoDlg;
+class SevenZipCoreExecDlg;
+class DropOverlay;
+class CommandPopup;
+class LoadingOverlay;
+
+/*!
+ * \brief 主窗口
+ *
+ * 定制版：只处理配置指定后缀的压缩包，界面精简；
+ * 通用版：不限格式，功能全开（隐藏指令切换）。
+ */
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
 
+    //! 处理命令行 / 二次实例传入的路径
+    void OpenPaths(const QStringList& paths);
+
+    //! 打开隐藏指令输入框（Ctrl+Shift+G）
+    void OpenCommandInput();
+
+    //! 进入指定目录（供命令行参数 / 自检使用）
+    void OpenDirectory(const QString& path);
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+
 private slots:
-    void OnBtnAddClicked();
-    void OnBtnExtractClicked();
-    void OnCbCurrentTextChanged(const QString& sText);
-    void OnLoadDirectoryFiles(const QString& sDirPath);
+    void OnDirectoryLoadedSlot(const QString& path);
+    void OnCompressClicked();
+    void OnExtractClicked();
+    void OnInfoClicked();
+    void OnDeleteClicked();
+    void OnRefreshClicked();
+    void OnPathComboActivated(int row);
     void OnTreeActivated(const QModelIndex& index);
-    void OnComboActivated(int row);
     void OnTreeContextMenu(const QPoint& pos);
+    void OnSelectionChanged();
+    void OnSearchChanged(const QString& text);
+    void OnSideBarItemClicked(class QTreeWidgetItem* item, int column);
+    void OnTaskStarted(const ArchiveTask& task);
+    void OnTaskProgress(const TaskProgressInfo& info);
+    void OnTaskFinished(const TaskResultInfo& result);
+    void OnTaskLog(const QString& line);
 
 private:
-    void InitWidgets();
+    void BuildUi();
+    QWidget* BuildTopBar();
+    QWidget* BuildNavBar();
+    QWidget* BuildSideBar();
+    QWidget* BuildContent();
+    void BuildStatusBar();
     void InitConnections();
-    bool CheckSelectFileIsArchiver(const QModelIndex& index);
-    void InitFileTreeView();
-    void InitPathComboBox();
+    void ApplyEditionUi();
+
+    void NavigateTo(const QString& path, bool recordHistory = true);
+    void GoBack();
+    void GoUp();
+    void SetSearchText(const QString& text);
+    void UpdateSelectionActions();
+    void UpdateStatusCounts();
+    void ShowToast(const QString& text, bool error = false);
+
+    QModelIndex CurrentIndex() const;
+    QString     CurrentPath() const;
+    QStringList SelectedPaths() const;
+    bool        IsArchiveFile(const QString& path) const;
+    bool        AllSelectedAreArchives() const;
+
+    void RunTask(const ArchiveTask& task);
+    void CompressPaths(const QStringList& sources, const QString& defaultArchive);
+    void ExtractArchive(const QString& archivePath, const QString& outDir, bool askDialog);
+    void ShowArchiveInfo(const QString& archivePath);
+    void DeletePaths(const QStringList& paths);
+    void RenamePath(const QString& path);
+    void ShowFileProperties(const QString& path);
+    void CreateFolderHere();
+    void CopyToClipboard(const QString& text);
+    void BuildContextMenu(QMenu* menu, const QModelIndex& index);
+    void BuildArchiveMenu(QMenu* menu, const QString& path);
+    void BuildFileMenu(QMenu* menu, const QString& path);
+    void BuildDirMenu(QMenu* menu, const QString& path);
+    void BuildBlankMenu(QMenu* menu);
+    void AppendCommonActions(QMenu* menu, const QString& path);
+
+    void SwitchEdition(bool general);
+    void SubmitCommand(const QString& text);
+    void CloseCommandInput();
+    void PositionCommandPopup();
+
+    void BeginDirectoryLoading(const QString& path);
+    void EndDirectoryLoading();
+    void OnDirectoryLoaded(const QString& path);
+    void RebuildPathCombo(const QString& path);
+    void InitPathComboModel();
     QStandardItem* CreateComputerItem() const;
-    QFileIconProvider m_iconProvider;
     QIcon PathIcon(const QString& path) const;
 
-    void SetCurrentPath(const QString& path);   // 唯一入口
-    void RebuildComboPath(const QString& path);
-    void SelectComboItem(QStandardItem* item);
-
-    // menu
-    void BuildArchiveMenu(QMenu* menu, const QString& path);
-    void BuildFileMenu   (QMenu* menu, const QString& path);
-    void BuildDirMenu    (QMenu* menu, const QString& path);
-    void BuildBlankMenu  (QMenu* menu);
-    void AppendCommonFileActions(QMenu* menu, const QString& path);
-
 private:
-    Ui::MainWindow *ui;
-    QFileSystemModel *m_pFileModel;
-    QStandardItemModel *m_pStandardModel;
-    QString m_qsDesktopPath;
-    CEasyArchiver* m_pEasyArchiver;
-    QTreeView*     m_pCbView;  // 下拉用的树视图
-    QStandardItem* m_pPathChainRoot;  // 路径链在第 0 行的根节点
-    QString        m_strCurrentPath;
-    bool           m_bSyncing;
+    // 布局
+    QWidget*        m_pTopBar = nullptr;
+    QToolButton*    m_pBtnCompress = nullptr;
+    QToolButton*    m_pBtnExtract = nullptr;
+    QToolButton*    m_pBtnInfo = nullptr;
+    QToolButton*    m_pBtnDelete = nullptr;
+    QToolButton*    m_pBtnMore = nullptr;
+    QLineEdit*      m_pSearchEdit = nullptr;
+
+    QToolButton*    m_pBtnBack = nullptr;
+    QToolButton*    m_pBtnUp = nullptr;
+    QComboBox*      m_pPathCombo = nullptr;
+    QTreeView*      m_pPathView = nullptr;
+    QStandardItemModel* m_pPathModel = nullptr;
+    QStandardItem*  m_pPathChainRoot = nullptr;
+
+    QTreeWidget*    m_pSideBar = nullptr;
+
+    QTreeView*      m_pTreeView = nullptr;
+    QFileSystemModel* m_pFileModel = nullptr;
+    QSortFilterProxyModel* m_pProxy = nullptr;
+    QFileIconProvider* m_pIconProvider = nullptr;
+
+    QWidget*        m_pLogPanel = nullptr;
+    QPlainTextEdit* m_pLogView = nullptr;
+
+    QLabel*         m_pStatusLabel = nullptr;
+    QProgressBar*   m_pStatusProgress = nullptr;
+    QPushButton*    m_pStatusCancel = nullptr;
+    QLabel*         m_pStatusCount = nullptr;
+
+    DropOverlay*    m_pDropOverlay = nullptr;
+
+    // 状态
+    QString         m_currentPath;
+    QStringList     m_history;
+    int             m_historyIndex = -1;
+    bool            m_syncingPath = false;
+    bool            m_dropOnArchives = false;
+    LoadingOverlay* m_pLoadingOverlay = nullptr;
+    QString         m_loadingPath;
+    bool            m_loadingActive = false;
+    int             m_loadingSeq = 0;
+
+    CommandPopup*   m_pCommandPopup = nullptr;
+    QAction*        m_pEditionAction = nullptr;   // 菜单里的"切换版本"项，文本随形态变化
+    QElapsedTimer*  m_toastTimer = nullptr;
+
+    // 任务
+    ArchiveTask     m_currentTask;
+    SevenZipCoreExecDlg* m_pProgressDlg = nullptr;
+    ArchiverInfoDlg*     m_pInfoDlg = nullptr;
+    bool            m_progressDialogShown = false;
 };
+
 #endif // MAINWINDOW_H

@@ -1,4 +1,5 @@
 #include "easyarchiver.h"
+#include "archiverprogress.h"   // 进度/取消通道（接口未改动，仅内部挂钩）
 #include "bitfilecompressor.hpp"
 #include "bitarchivereader.hpp"
 
@@ -32,6 +33,7 @@ bool CEasyArchiver::Extract(const std::string &sArchivePath, const std::string &
     try { // bit7z classes can throw BitException objects
 
         if (!sPwd.empty()) m_bfeExtractor.setPassword(sPwd);
+        EasyArcProgress::BindExtractor(m_bfeExtractor);
         m_bfeExtractor.extract(sArchivePath, sOutPath);
 
     } catch ( const bit7z::BitException& ex ){
@@ -47,6 +49,7 @@ bool CEasyArchiver::Extract(const std::string &sArchivePath, const std::string &
     try {
 
         if (!sPwd.empty()) m_bfeExtractor.setPassword(sPwd);
+        EasyArcProgress::BindExtractor(m_bfeExtractor);
         m_bfeExtractor.extractMatching(sArchivePath, sFileName, sOutPath);
 
     } catch (const bit7z::BitException& ex){
@@ -62,6 +65,7 @@ bool CEasyArchiver::Extract(const std::string &sArchivePath, std::vector<bit7z::
     try {
 
         if (!sPwd.empty()) m_bfeExtractor.setPassword(sPwd);
+        EasyArcProgress::BindExtractor(m_bfeExtractor);
         m_bfeExtractor.extract(sArchivePath, buffer);
 
     } catch (const bit7z::BitException& ex){
@@ -78,6 +82,7 @@ bool CEasyArchiver::Compress(const std::vector<std::string> files, const std::st
 
         bit7z::BitFileCompressor compressor{ m_7zlib, format };
         if (!sPwd.empty()) compressor.setPassword(sPwd);
+        EasyArcProgress::BindCompressor(compressor);
         compressor.compress(files, sArchivePath);
 
     } catch (const bit7z::BitException& ex){
@@ -94,6 +99,7 @@ bool CEasyArchiver::Compress(const std::map<std::string, std::string> &filesMap,
 
         bit7z::BitFileCompressor compressor{ m_7zlib, format };
         if (!sPwd.empty()) compressor.setPassword(sPwd);
+        EasyArcProgress::BindCompressor(compressor);
         compressor.compress(filesMap, sArchivePath);
 
     } catch (const bit7z::BitException& ex){
@@ -110,6 +116,7 @@ bool CEasyArchiver::Compress(const std::string &sDirPath, const std::string &sAr
 
         bit7z::BitFileCompressor compressor{ m_7zlib, format };
         if (!sPwd.empty()) compressor.setPassword(sPwd);
+        EasyArcProgress::BindCompressor(compressor);
         compressor.compressDirectory(sDirPath, sArchivePath);
 
     } catch (const bit7z::BitException& ex){
@@ -126,6 +133,7 @@ bool CEasyArchiver::Compress(ModifyMode mode, const std::vector<std::string> fil
 
         bit7z::BitFileCompressor compressor{ m_7zlib, format };
         if (!sPwd.empty()) compressor.setPassword(sPwd);
+        EasyArcProgress::BindCompressor(compressor);
         switch (mode) {
         case ModifyMode::Append:
             compressor.setUpdateMode(bit7z::UpdateMode::Append);
@@ -150,6 +158,7 @@ bool CEasyArchiver::Compress(const std::string &file, std::vector<bit7z::byte_t>
 
         bit7z::BitFileCompressor compressor{ m_7zlib, format };
         if (!sPwd.empty()) compressor.setPassword(sPwd);
+        EasyArcProgress::BindCompressor(compressor);
         compressor.compressFile(file, buffer);
 
     } catch (const bit7z::BitException& ex){

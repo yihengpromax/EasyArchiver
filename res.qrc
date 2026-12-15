@@ -4,9 +4,19 @@
         <file>res/icon/delete.png</file>
         <file>res/icon/info.png</file>
         <file>res/icon/sub.png</file>
+        <file>res/icon/back.png</file>
     </qresource>
     <qresource prefix="/">
-        <file>res/icon/back.png</file>
         <file>res/app.ico</file>
+    </qresource>
+
+    <!-- 内置默认配置：现场可用 exe 同目录的 appconfig.json 覆盖 -->
+    <qresource prefix="/config">
+        <file alias="appconfig.json">res/appconfig.json</file>
+    </qresource>
+
+    <!-- 单文件发布：7z.dll 打进 exe，首次运行释放到用户数据目录 -->
+    <qresource prefix="/bin">
+        <file alias="7z.dll">res/bin/7z.dll</file>
     </qresource>
 </RCC>
