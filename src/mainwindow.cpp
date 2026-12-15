@@ -830,6 +830,12 @@ void MainWindow::NavigateTo(const QString& path, bool recordHistory)
     m_currentPath = normalized;
     BeginDirectoryLoading(normalized);
 
+    // QFileSystemModel::setRootPath() 对"同一路径"会直接 return（源码：rootDir.path() == newPath 时
+    // 立即返回），既不会重新扫描也不会发 directoryLoaded。刷新当前目录时先用空前缀（驱动器列表，
+    // 列举成本极低；不要切父目录，否则父目录会被整个重扫一遍）过渡，再切回来强制重新列举。
+    if (m_pFileModel->rootPath() == normalized)
+        m_pFileModel->setRootPath(QString());
+
     const QModelIndex sourceRoot = m_pFileModel->setRootPath(normalized);
     m_pTreeView->setRootIndex(m_pProxy->mapFromSource(sourceRoot));
     m_pTreeView->scrollToTop();

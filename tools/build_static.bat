@@ -24,6 +24,9 @@ if not exist "%SRC%\thrid_party\bit7z\lib\x64\Release\bit7z_mt.lib" (
     popd & exit /b 1
 )
 
+rem 旧的 exe 可能在运行（被锁无法覆盖），先改名让出路径，编译完再清理
+if exist "%SRC%\dist\EasyArchiver.exe" move /Y "%SRC%\dist\EasyArchiver.exe" "%SRC%\dist\EasyArchiver.prev.exe" >nul 2>&1
+
 "%QTROOT%\bin\qmake.exe" "%SRC%\EasyArchiver.pro" CONFIG+=release CONFIG-=debug
 if errorlevel 1 (echo [QMAKE FAILED] & popd & exit /b 1)
 
@@ -36,5 +39,6 @@ if exist "%JOM%" (
 if errorlevel 1 (echo [BUILD FAILED] & popd & exit /b 1)
 
 popd
+del "%SRC%\dist\EasyArchiver.prev.exe" >nul 2>&1
 echo.
 echo [OK] %SRC%\dist\EasyArchiver.exe

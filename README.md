@@ -115,6 +115,7 @@ dist/EasyArchiver.exe
   - `EasyArchiver.exe --compress out.zip <路径...>`
   - `EasyArchiver.exe --extract a.zip <目录>`
   - `EasyArchiver.exe --uiprobe <目录>` 把各界面渲染成 png（无桌面环境核对版式用）
+  - `EasyArchiver.exe --refresh-probe` 目录加载 / 刷新耗时探针（时间线输出）
 
 ---
 
@@ -201,6 +202,8 @@ EasyArcProgress::BindCompressor(compressor);   // ← 新增，仅一行
 未调用 `EasyArcProgress::Begin()` 时该钩子什么都不做，行为与原始实现完全一致。
 
 **解压为什么先落到临时目录**：`CEasyArchiver::Extract()` 使用 bit7z 默认覆盖策略，目标已存在同名文件会直接抛异常。为了支持「覆盖 / 跳过 / 保留两者」，解压先进入目标目录下的隐藏临时目录（同卷，移动是秒级），再按策略合并，最后清理。
+
+**刷新为什么是整目录重扫**：`QFileSystemModel::setRootPath()` 对同一路径会直接 return（不重扫也不发 `directoryLoaded`），所以刷新时先用空前缀（驱动器列表，成本极低）过渡再切回，强制重新列举。刷新耗时 ≈ 首次打开该目录的列举耗时；不要切父目录过渡——父目录也会被整个重扫，大父目录下会白白多出几百毫秒到几秒。
 
 **追加模式的限制**：`CEasyArchiver::Compress(ModifyMode::Append, ...)` 内部走 `compressFiles`，bit7z 会忽略目录，所以追加只支持文件；UI 里选到文件夹会明确报错。
 

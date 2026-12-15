@@ -25,6 +25,7 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFileSystemModel>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -399,6 +400,92 @@ int RunUnicodeProbe()
     return 0;
 }
 
+
+/*!
+ * \brief 刷新耗时探针：加载大目录后触发一次"刷新"，分别计时
+ */
+int RunRefreshProbe()
+{
+    QTemporaryDir bigDir;
+    for (int i = 0; i < 4000 && bigDir.isValid(); ++i)
+    {
+        QFile file(bigDir.filePath(QStringLiteral("file_%1.txt").arg(i, 5, 10, QLatin1Char('0'))));
+        if (file.open(QIODevice::WriteOnly))
+            file.close();
+    }
+
+    MainWindow window;
+    window.resize(1100, 680);
+    window.show();
+
+    auto pump = [](int ms) {
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < ms)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    };
+    auto* overlay = window.findChild<QWidget*>(QStringLiteral("LoadingOverlay"));
+    auto waitLoaded = [&](int timeoutMs) {
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < timeoutMs)
+        {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            if (!overlay || !overlay->isVisible())
+            {
+                // 遮罩 160ms 后才出现，再等 250ms 确认没有二次出现
+                pump(250);
+                if (!overlay || !overlay->isVisible())
+                    break;
+            }
+        }
+        return t.elapsed();
+    };
+
+    pump(400);
+
+    QElapsedTimer t;
+    t.start();
+    window.OpenDirectory(bigDir.path());
+    const qint64 openMs = waitLoaded(8000);
+    Print(QStringLiteral("open   4000-file dir: %1 ms").arg(openMs));
+
+    // 记录刷新期间 directoryLoaded 信号与遮罩显隐时间线
+    QElapsedTimer rt;
+    QObject::connect(window.findChild<QFileSystemModel*>(), &QFileSystemModel::directoryLoaded,
+                     [&rt](const QString& dirPath) {
+                         Print(QStringLiteral("    [dirLoaded +%1 ms] %2").arg(rt.elapsed()).arg(dirPath));
+                     });
+    bool wasVisible = false;
+    QTimer traceTimer;
+    QObject::connect(&traceTimer, &QTimer::timeout, [&] {
+        const bool vis = overlay && overlay->isVisible();
+        if (vis != wasVisible)
+        {
+            wasVisible = vis;
+            Print(QStringLiteral("    [overlay %1 +%2 ms]").arg(vis ? QStringLiteral("show") : QStringLiteral("hide")).arg(rt.elapsed()));
+        }
+    });
+    traceTimer.start(20);
+
+    t.restart();
+    rt.start();
+    QMetaObject::invokeMethod(&window, "OnRefreshClicked", Qt::DirectConnection);
+    const qint64 refreshCallMs = t.elapsed();
+    const qint64 refreshMs = waitLoaded(8000);
+    traceTimer.stop();
+    Print(QStringLiteral("refresh 4000-file dir: call %1 ms + settle %2 ms").arg(refreshCallMs).arg(refreshMs));
+
+    // 小目录（桌面）对比
+    const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+    window.OpenDirectory(desktop);
+    waitLoaded(4000);
+    t.restart();
+    QMetaObject::invokeMethod(&window, "OnRefreshClicked", Qt::DirectConnection);
+    const qint64 smallCallMs = t.elapsed();
+    const qint64 smallMs = waitLoaded(4000);
+    Print(QStringLiteral("refresh desktop: call %1 ms + settle %2 ms").arg(smallCallMs).arg(smallMs));
+    return 0;
+}
+
 int RunUiProbe(const QString& outDir)
 {
     QDir().mkpath(outDir);
@@ -665,6 +752,9 @@ int main(int argc, char* argv[])
 
     if (args.contains(QStringLiteral("--unicode-probe")))
         return RunUnicodeProbe();
+
+    if (args.contains(QStringLiteral("--refresh-probe")))
+        return RunRefreshProbe();
 
     if (args.indexOf(QStringLiteral("--uiprobe")) > 0)
     {
