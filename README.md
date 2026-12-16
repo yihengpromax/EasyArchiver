@@ -49,7 +49,7 @@ dist/EasyArchiver.exe
 {
   "product": {
     "name": "EasyArchiver",        // 产品名（标题栏 / 关于）
-    "company": "YIHENG",           // 公司名（配置与数据目录）
+    "company": "YIHENG",           // 公司名（关于对话框、配置与数据目录）
     "version": "1.0.0",
     "windowTitle": "EasyArchiver 压缩工具",
     "about": "轻量压缩解压工具：拖拽文件夹即可打包，双击压缩包即可解开。"
@@ -77,7 +77,8 @@ dist/EasyArchiver.exe
     "openFolderAfterExtract": true,// 完成后打开目录（对话框里可临时改）
     "deleteToRecycleBin": true,
     "showHiddenFiles": false,
-    "askBeforeOverwrite": true
+    "askBeforeOverwrite": true,
+    "compressionThreads": 0       // 压缩线程数：0 = 自动（逻辑核数），N = 固定，1 = 单线程
   },
   "ui": {
     "accent": "#2F6FEB",           // 主题色
@@ -109,10 +110,10 @@ dist/EasyArchiver.exe
 
 - 文件浏览器：快速访问、驱动盘、路径下拉、当前目录搜索、双击进入、回收站删除、重命名、属性；打开大文件夹时显示加载遮罩（不卡界面）
 - 多选：压缩（工具栏 / 右键菜单 / 拖拽）都把**选中的全部文件**打进同一个压缩包，右键「删除 / 复制路径」同样作用于整个选中集合
-- 压缩：多选/多文件夹混合打包、格式、压缩级别（0-9）、密码、追加到已有压缩包、完成后打开目录
+- 压缩：多选/多文件夹混合打包、格式、压缩级别（0-9）、**线程数（自动/1/2/4/8/16/32，仅通用版可选）**、密码、追加到已有压缩包、完成后打开目录
 - 解压：目标目录、同名子目录、覆盖/跳过/保留两者、密码、批量解压
 - 压缩包信息：条目表（名称/大小/压缩后/CRC）、筛选、排序
-- 进度窗口：百分比、速度、已用/剩余时间、已处理/总大小、压缩后大小、压缩率、**后台运行 / 取消**
+- 进度窗口：百分比、速度、已用/剩余时间、已处理/总大小、压缩后大小、压缩率、**后台运行 / 取消**；后台运行后点状态栏进度条即可重新打开（关闭按钮 X 也等同转后台，不会中断任务）
 - 拖拽：整窗拖放，自动判断这次是压缩还是解压
 - 命令行（运维排障用）：
   - `EasyArchiver.exe --selftest` 压缩/读取/解压往返自检
@@ -121,6 +122,7 @@ dist/EasyArchiver.exe
   - `EasyArchiver.exe --extract a.zip <目录>`
   - `EasyArchiver.exe --uiprobe <目录>` 把各界面渲染成 png（无桌面环境核对版式用）
   - `EasyArchiver.exe --refresh-probe` 目录加载 / 刷新耗时探针（时间线输出）
+  - `EasyArchiver.exe --speed-probe` 单线程 / 多线程压缩解压耗时对比探针
 
 ---
 
@@ -206,6 +208,8 @@ rem 产物：dist\EasyArchiver.exe
 **追加模式的限制**：`CEasyArchiver::Compress(ModifyMode::Append, ...)` 内部走 `compressFiles`，bit7z 会忽略目录，所以追加只支持文件；UI 里选到文件夹会明确报错。
 
 **bit7z 源码补丁**：`BitArchiveItem::extension()` 把 UTF-8 条目名直接交给 `std::filesystem::path`，MSVC 下会按系统 ANSI 代码页解码，遇到凑不成 GBK 的中文名（如 `普通文件.txt`）会在「查看内容 / 测试压缩包」时抛 `system_error 1113`。补丁改用 `tstringToPath()`，放在 `tools/patches/bit7z-extension-utf8.patch`，`tools/build_bit7z.bat` 会检查是否已应用。压缩、解压、emoji/生僻字文件名均已覆盖在 `--unicode-probe` 自检矩阵里。
+
+**多线程压缩**：bit7z 的 `setThreadsCount` 下发为 7z.dll 的 `mt` 属性；线程数优先级：任务（通用版对话框下拉）→ 配置 `behavior.compressionThreads` → 自动（逻辑核数，上限 64）。实测 16 MB 文本、20 核：zip 2216→596 ms（3.7x），7z / `.fwpkg` 6218→3997 ms（1.55x，受 LZMA2 块并行度限制），压缩包大小不变。**解压保持单线程**（bit7z 解压侧无线程接口，7z.dll 解压本身是单线程且很快，16 MB 约 100 ms）。可用 `--speed-probe` 在换 7z.dll 版本后复测。
 
 **ZIP 密码限制**：7-Zip 的 ZIP 加密只支持 ASCII 可打印字符（非 ASCII 密码会创建失败），对话框会提前拦截并提示改用 7Z 格式；7Z / `.fwpkg` 支持中文与 emoji 密码。
 

@@ -35,6 +35,7 @@ struct ArchiveTask
     QString     password;       // 密码（可空）
     QString     formatKey = QStringLiteral("zip");
     int         level = 5;      // 0-9
+    int         threads = 0;    // 压缩线程数：0 = 自动（配置/逻辑核数），1 = 单线程
     bool        append = false; // 追加到已有压缩包
     bool        createSubfolder = false;
     bool        openAfter = false;  // 完成后打开输出位置

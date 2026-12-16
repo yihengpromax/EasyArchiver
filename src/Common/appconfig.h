@@ -62,6 +62,7 @@ public:
     bool deleteToRecycleBin;      // 删除走回收站
     bool showHiddenFiles;         // 显示隐藏文件
     bool askBeforeOverwrite;      // 解压前询问覆盖
+    int  compressionThreads;      // 压缩线程数：0 = 自动（逻辑核数），1 = 单线程
 
     // ---------------------------------------------------------------- 界面
     QString accentColor;

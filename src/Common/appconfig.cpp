@@ -73,6 +73,7 @@ void AppConfig::SetDefaults()
     deleteToRecycleBin     = true;
     showHiddenFiles        = false;
     askBeforeOverwrite     = true;
+    compressionThreads     = 0;
 
     accentColor = QStringLiteral("#2F6FEB");
     fontFamily  = QStringLiteral("Microsoft YaHei UI");
@@ -170,6 +171,7 @@ void AppConfig::ApplyJson(const QJsonObject& root)
     flag("behavior", "deleteToRecycleBin", deleteToRecycleBin);
     flag("behavior", "showHiddenFiles", showHiddenFiles);
     flag("behavior", "askBeforeOverwrite", askBeforeOverwrite);
+    num("behavior", "compressionThreads", compressionThreads);
 
     str("ui", "accent", accentColor);
     str("ui", "fontFamily", fontFamily);

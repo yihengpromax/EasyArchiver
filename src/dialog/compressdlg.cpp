@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QShowEvent>
+#include <QThread>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -144,6 +145,24 @@ void CompressDlg::BuildUi()
     outputGrid->addWidget(m_pLevelLabel, 2, 0);
     outputGrid->addWidget(m_pLevelCombo, 2, 1);
 
+    // 线程数：仅通用版可选，定制版跟随配置
+    m_pThreadLabel = new QLabel(tr("线程数"));
+    m_pThreadCombo = new QComboBox;
+    m_pThreadCombo->setObjectName(QStringLiteral("ThreadCombo"));
+    m_pThreadCombo->setToolTip(tr("压缩时使用的线程数：自动 = 全部逻辑核心，线程越多越快但占用 CPU 越高；解压始终单线程"));
+    {
+        const int cores = qMax(1, QThread::idealThreadCount());
+        m_pThreadCombo->addItem(tr("自动（%1 线程）").arg(cores), 0);
+        for (const int v : { 1, 2, 4, 8, 16, 32 })
+        {
+            if (v > cores)
+                continue;
+            m_pThreadCombo->addItem(tr("%1 线程").arg(v), v);
+        }
+    }
+    outputGrid->addWidget(m_pThreadLabel, 3, 0);
+    outputGrid->addWidget(m_pThreadCombo, 3, 1);
+
     m_pPasswordLabel = new QLabel(tr("密码"));
     m_pPasswordEdit  = new QLineEdit;
     m_pPasswordEdit->setEchoMode(QLineEdit::Password);
@@ -154,8 +173,8 @@ void CompressDlg::BuildUi()
     passwordRow->addWidget(m_pPasswordEdit, 1);
     passwordRow->addWidget(m_pShowPassword);
 
-    outputGrid->addWidget(m_pPasswordLabel, 3, 0);
-    outputGrid->addLayout(passwordRow, 3, 1, 1, 2);
+    outputGrid->addWidget(m_pPasswordLabel, 4, 0);
+    outputGrid->addLayout(passwordRow, 4, 1, 1, 2);
 
     outputGrid->setColumnStretch(1, 1);
     root->addLayout(outputGrid);
@@ -256,6 +275,20 @@ void CompressDlg::InitFromConfig()
     m_pPasswordEdit->setVisible(allowPassword);
     m_pPasswordLabel->setVisible(allowPassword);
     m_pShowPassword->setVisible(allowPassword);
+
+    // 线程数（通用版可选；定制版跟随配置）
+    m_pThreadLabel->setVisible(general);
+    m_pThreadCombo->setVisible(general);
+    {
+        const int want = cfg.compressionThreads;
+        int index = m_pThreadCombo->findData(want > 0 ? want : 0);
+        if (index < 0)
+        {
+            m_pThreadCombo->addItem(tr("%1 线程").arg(want), want);
+            index = m_pThreadCombo->count() - 1;
+        }
+        m_pThreadCombo->setCurrentIndex(index);
+    }
 
     // 追加
     m_pAppendCheck->setVisible(general || cfg.customAllowUpdate);
@@ -482,6 +515,7 @@ ArchiveTask CompressDlg::Task() const
     if (task.formatKey.isEmpty())
         task.formatKey = AppConfig::Instance().ActiveFormatKey();
     task.level = m_pLevelCombo->currentData().toInt();
+    task.threads = m_pThreadCombo->currentData().toInt();
     task.password = m_pPasswordEdit->text();
     task.append = m_pAppendCheck->isChecked() && m_pAppendCheck->isEnabled();
     task.openAfter = m_pOpenFolderCheck->isChecked();

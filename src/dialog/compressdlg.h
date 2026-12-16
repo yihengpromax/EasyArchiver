@@ -57,6 +57,7 @@ private:
     QLineEdit*   m_pArchiveEdit = nullptr;
     QComboBox*   m_pFormatCombo = nullptr;
     QComboBox*   m_pLevelCombo = nullptr;
+    QComboBox*   m_pThreadCombo = nullptr;
     QLineEdit*   m_pPasswordEdit = nullptr;
     QCheckBox*   m_pShowPassword = nullptr;
     QCheckBox*   m_pAppendCheck = nullptr;
@@ -64,6 +65,7 @@ private:
     QLabel*      m_pSummaryLabel = nullptr;
     QLabel*      m_pFormatLabel = nullptr;
     QLabel*      m_pLevelLabel = nullptr;
+    QLabel*      m_pThreadLabel = nullptr;
     QLabel*      m_pPasswordLabel = nullptr;
 };
 

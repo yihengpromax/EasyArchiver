@@ -154,7 +154,9 @@ void SevenZipCoreExecDlg::BuildUi()
     buttons->addStretch(1);
 
     m_pBtnBackground = new QPushButton(tr("后台运行"));
+    m_pBtnBackground->setObjectName(QStringLiteral("BackgroundButton"));
     m_pBtnCancel     = new QPushButton(tr("取消"));
+    m_pBtnCancel->setObjectName(QStringLiteral("CancelButton"));
 
     buttons->addWidget(m_pBtnBackground);
     buttons->addWidget(m_pBtnCancel);

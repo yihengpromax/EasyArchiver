@@ -1,6 +1,7 @@
 #include "sevenzipcoreexecworker.h"
 
 #include "archiverprogress.h"
+#include "Common/appconfig.h"
 #include "Common/archivemetadata.h"
 #include "Common/archivetypes.h"
 #include "Common/bootstrap.h"
@@ -8,6 +9,7 @@
 #include "easyarchiver.h"
 
 #include <QDir>
+#include <QThread>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -82,7 +84,14 @@ void SevenZipCoreExecWorker::Run(const ArchiveTask& task)
     result.archivePath = task.archivePath;
     result.outDir = task.outDir;
 
-    EasyArcProgress::SetOptions({ task.level, 0 });
+    // 压缩线程数：任务显式指定 > 配置默认 > 自动（逻辑核数）；解压侧 7z.dll 只走单线程
+    int threads = task.threads;
+    if (threads <= 0)
+        threads = AppConfig::Instance().compressionThreads;
+    if (threads <= 0)
+        threads = QThread::idealThreadCount();
+    threads = qBound(1, threads, 64);
+    EasyArcProgress::SetOptions({ task.level, threads });
     EasyArcProgress::Begin([this](std::uint64_t processed) {
         m_processed = static_cast<qint64>(processed);
         PublishProgress(false);

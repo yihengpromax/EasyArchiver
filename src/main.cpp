@@ -8,6 +8,7 @@
 #include "Common/appconfig.h"
 #include "Common/archivercall.h"
 #include "Common/bootstrap.h"
+#include "Common/formatutils.h"
 #include "Common/iconfactory.h"
 #include "Common/theme.h"
 #include "SevenzipArchiver/archiveservice.h"
@@ -20,9 +21,13 @@
 
 #include <QEventLoop>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QLineEdit>
 
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
+#include <QPushButton>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileSystemModel>
@@ -35,10 +40,12 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QPainter>
+#include <QProgressBar>
 #include <QTimer>
 #include <QTextStream>
 
 #include <cstdio>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -261,6 +268,25 @@ int RunSelfTest()
     if (!QFileInfo::exists(pkgDir + QStringLiteral("/资料/子目录/嵌套.txt")))
         return Fail(QStringLiteral("fwpkg 解压结果不完整"));
     Print(QStringLiteral("[ OK ] custom .fwpkg (7z content) roundtrip"));
+
+    // 多线程压缩（走完整 worker 链路，验证线程数下发不炸）
+    {
+        const QString mtDir = temp.filePath(QStringLiteral("mt"));
+        QDir().mkpath(mtDir);
+        const QString mtFile = mtDir + QStringLiteral("/payload.txt");
+        WriteFile(mtFile, QByteArray(512 * 1024, 'x'));
+
+        ArchiveTask mtTask;
+        mtTask.kind = ArchiveTask::Kind::Compress;
+        mtTask.sources = QStringList{ mtFile };
+        mtTask.archivePath = temp.filePath(QStringLiteral("mt.zip"));
+        mtTask.formatKey = QStringLiteral("zip");
+        mtTask.threads = 4;
+        runTask(mtTask);
+        if (!lastResult.success || !QFileInfo::exists(mtTask.archivePath))
+            return Fail(QStringLiteral("多线程压缩失败：%1").arg(lastResult.error));
+        Print(QStringLiteral("[ OK ] compress with explicit threads = 4"));
+    }
 
     Print(QStringLiteral("\nALL TESTS PASSED"));
     return 0;
@@ -519,6 +545,130 @@ int RunRefreshProbe()
     return 0;
 }
 
+
+#ifdef Q_OS_WIN
+#  include <windows.h>
+static double ProcessCpuMs()
+{
+    FILETIME createTime, exitTime, kernelTime, userTime;
+    if (!::GetProcessTimes(::GetCurrentProcess(), &createTime, &exitTime, &kernelTime, &userTime))
+        return 0.0;
+    ULARGE_INTEGER k, u;
+    k.LowPart = kernelTime.dwLowDateTime;  k.HighPart = kernelTime.dwHighDateTime;
+    u.LowPart = userTime.dwLowDateTime;    u.HighPart = userTime.dwHighDateTime;
+    return static_cast<double>(k.QuadPart + u.QuadPart) / 10000.0;
+}
+#else
+static double ProcessCpuMs() { return 0.0; }
+#endif
+
+/*!
+ * \brief 多线程压缩/解压能力评估探针（只读实测，不改产品行为）
+ */
+int RunSpeedProbe()
+{
+    const QString library = Bootstrap::EnsureSevenZipLibrary();
+    if (library.isEmpty())
+        return Fail(QStringLiteral("无法准备 7z.dll"));
+
+    bit7z::Bit7zLibrary lib{ Utf8(library) };
+    QTemporaryDir temp;
+
+    // 生成文本类数据：4 个 4MB 文件，约 50% 可压缩
+    static const char* kWords[] = {
+        "alpha","bravo","charlie","delta","echo","foxtrot","golf","hotel","india","juliet",
+        "kilo","lima","mike","november","oscar","papa","quebec","romeo","sierra","tango",
+        "uniform","victor","whiskey","xray","yankee","zulu","packet","stream","buffer","header"
+    };
+    const QString srcDir = temp.filePath(QStringLiteral("src"));
+    QDir().mkpath(srcDir);
+    for (int f = 0; f < 4; ++f)
+    {
+        QByteArray text;
+        text.reserve(4 * 1024 * 1024 + 64);
+        QRandomGenerator rng(1000 + f);
+        while (text.size() < 4 * 1024 * 1024)
+        {
+            text += kWords[rng.bounded(30)];
+            text += (rng.bounded(10) == 0) ? '\n' : ' ';
+        }
+        WriteFile(srcDir + QStringLiteral("/part_%1.txt").arg(f), text);
+    }
+
+    const uint32_t cores = std::thread::hardware_concurrency();
+    Print(QStringLiteral("CPU cores: %1, source: 16 MB text\n").arg(cores));
+    Print(QStringLiteral("%1  %2  %3  %4  %5  %6  %7")
+              .arg(QStringLiteral("fmt").leftJustified(4))
+              .arg(QStringLiteral("threads").leftJustified(8))
+              .arg(QStringLiteral("comp_wall").leftJustified(10))
+              .arg(QStringLiteral("comp_cpu").leftJustified(9))
+              .arg(QStringLiteral("extr_wall").leftJustified(10))
+              .arg(QStringLiteral("extr_cpu").leftJustified(9))
+              .arg(QStringLiteral("out_size")));
+
+    const QList<QPair<QString, const bit7z::BitInOutFormat*>> formats = {
+        { QStringLiteral("7z"),  &bit7z::BitFormat::SevenZip },
+        { QStringLiteral("zip"), &bit7z::BitFormat::Zip }
+    };
+    const QList<uint32_t> threadCases = { 1, cores };
+
+    for (const auto& fmt : formats)
+    {
+        for (const uint32_t threads : threadCases)
+        {
+            const QString outPath = temp.filePath(QStringLiteral("out_%1_%2.%1").arg(fmt.first).arg(threads));
+            const QString extractDir = temp.filePath(QStringLiteral("x_%1_%2").arg(fmt.first).arg(threads));
+
+            double wall = 0, cpu = 0;
+            qint64 outSize = 0;
+            try
+            {
+                bit7z::BitFileCompressor compressor{ lib, *fmt.second };
+                compressor.setThreadsCount(threads);
+                const double c0 = ProcessCpuMs();
+                QElapsedTimer t; t.start();
+                compressor.compress(std::vector<std::string>{ Utf8(srcDir) }, Utf8(outPath));
+                wall = t.elapsed();
+                cpu = ProcessCpuMs() - c0;
+                outSize = QFileInfo(outPath).size();
+            }
+            catch (const std::exception& ex)
+            {
+                Print(QStringLiteral("  %1 threads=%2 compress FAIL: %3")
+                          .arg(fmt.first).arg(threads).arg(QString::fromUtf8(ex.what())));
+                continue;
+            }
+
+            double eWall = 0, eCpu = 0;
+            try
+            {
+                bit7z::BitFileExtractor extractor{ lib, bit7z::BitFormat::Auto };
+                const double c0 = ProcessCpuMs();
+                QElapsedTimer t; t.start();
+                extractor.extract(Utf8(outPath), Utf8(extractDir));
+                eWall = t.elapsed();
+                eCpu = ProcessCpuMs() - c0;
+            }
+            catch (const std::exception& ex)
+            {
+                Print(QStringLiteral("  %1 threads=%2 extract FAIL: %3")
+                          .arg(fmt.first).arg(threads).arg(QString::fromUtf8(ex.what())));
+                continue;
+            }
+
+            Print(QStringLiteral("%1  %2  %3  %4  %5  %6  %7")
+                      .arg(fmt.first.leftJustified(4))
+                      .arg(QString::number(threads).leftJustified(8))
+                      .arg((QString::number(wall, 'f', 0) + QStringLiteral(" ms")).leftJustified(10))
+                      .arg((QString::number(cpu, 'f', 0) + QStringLiteral(" ms")).leftJustified(9))
+                      .arg((QString::number(eWall, 'f', 0) + QStringLiteral(" ms")).leftJustified(10))
+                      .arg((QString::number(eCpu, 'f', 0) + QStringLiteral(" ms")).leftJustified(9))
+                      .arg(Format::Bytes(outSize)));
+        }
+    }
+    return 0;
+}
+
 int RunUiProbe(const QString& outDir)
 {
     QDir().mkpath(outDir);
@@ -716,6 +866,82 @@ int RunUiProbe(const QString& outDir)
 
         window.OpenDirectory(QDir::homePath());
         settle(250);
+
+        // ------------------------------------------------------------ 后台运行后恢复进度窗口
+        {
+            // 造一个"压起来慢"的源（随机数据不可压缩），确保任务有足够时间处于进行中
+            QTemporaryDir slowSrc;
+            if (slowSrc.isValid())
+            {
+                QByteArray blob(2 * 1024 * 1024, Qt::Uninitialized);
+                for (int i = 0; i < blob.size(); i += 4)
+                {
+                    const quint32 v = QRandomGenerator::global()->generate();
+                    memcpy(blob.data() + i, &v, 4);
+                }
+                for (int i = 0; i < 8; ++i)
+                    WriteFile(slowSrc.filePath(QStringLiteral("chunk_%1.bin").arg(i)), blob);
+            }
+
+            ArchiveTask bgTask;
+            bgTask.kind = ArchiveTask::Kind::Compress;
+            bgTask.sources = QStringList{ slowSrc.path() };
+            bgTask.archivePath = bigDir.path() + QStringLiteral("/bg_out.zip");
+            bgTask.formatKey = QStringLiteral("zip");
+            bgTask.threads = 4;
+            ArchiveService::Instance().Start(bgTask);
+
+            // 任务刚投递时必然在进行中；模拟"点击状态栏进度条"这一用户入口（不依赖计时，避免任务过快跑完误判）
+            const bool busyMidTask = ArchiveService::Instance().IsBusy();
+            auto clickStatusBar = [&window] {
+                if (auto* bar = window.findChild<QProgressBar*>(QStringLiteral("StatusProgress")))
+                {
+                    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(4, 4), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(bar, &release);
+                }
+            };
+            clickStatusBar();
+
+            auto* dlg = window.findChild<SevenZipCoreExecDlg*>();
+            const bool restored = dlg && dlg->isVisible();
+            Print((busyMidTask && restored) ? QStringLiteral("[ OK ] progress dialog can be restored from background")
+                                            : QStringLiteral("[FAIL] progress dialog restore (busy=%1 visible=%2)")
+                                                  .arg(busyMidTask).arg(dlg ? dlg->isVisible() : false));
+
+            // 点"后台运行" → 状态栏提示后台 → 再点状态栏进度条恢复 → 状态栏文案应复位为"正在压缩…"
+            auto* statusLabel = window.findChild<QLabel*>(QStringLiteral("StatusStrong"));
+            auto* bgButton = dlg ? dlg->findChild<QPushButton*>(QStringLiteral("BackgroundButton")) : nullptr;
+            if (dlg && bgButton && statusLabel)
+            {
+                bgButton->click();
+                const bool hiddenOk = !dlg->isVisible();
+                const QString bgText = statusLabel->text();
+
+                clickStatusBar();
+                const bool reshown = dlg->isVisible();
+                const QString restoredText = statusLabel->text();
+                const bool textOk = hiddenOk && reshown &&
+                                    bgText.contains(QStringLiteral("后台")) &&
+                                    restoredText.contains(QStringLiteral("正在")) &&
+                                    !restoredText.contains(QStringLiteral("后台"));
+                Print(textOk ? QStringLiteral("[ OK ] status hint resets after restoring from background (%1)")
+                                   .arg(restoredText)
+                             : QStringLiteral("[FAIL] status hint after restore: hidden=%1 reshown=%2 text='%3'")
+                                   .arg(hiddenOk).arg(reshown).arg(restoredText));
+            }
+            else
+            {
+                Print(QStringLiteral("[FAIL] background button / status label not found"));
+            }
+
+            ArchiveService::Instance().Cancel();
+            QElapsedTimer waitEnd;
+            waitEnd.start();
+            while (ArchiveService::Instance().IsBusy() && waitEnd.elapsed() < 15000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            if (dlg)
+                dlg->hide();
+        }
     }
 
     // ---------------------------------------------------------------- 默认形态 & 多选压缩
@@ -743,6 +969,25 @@ int RunUiProbe(const QString& outDir)
                        .arg(task.sources.size()).arg(task.archivePath));
         dlg.show();
         settle(200);
+
+        // 通用版线程数下拉
+        AppConfig::Instance().SetEdition(Edition::General);
+        CompressDlg genDlg(&window);
+        genDlg.SetSources(QStringList{ multiDir.filePath(QStringLiteral("one.txt")) });
+        genDlg.show();
+        settle(150);
+        auto* threadCombo = genDlg.findChild<QComboBox*>(QStringLiteral("ThreadCombo"));
+        auto* formatCombo = genDlg.findChild<QComboBox*>();
+        const bool threadOk = threadCombo && threadCombo->isVisible() &&
+                              threadCombo->currentData().toInt() >= 0 &&
+                              genDlg.Task().threads == threadCombo->currentData().toInt();
+        const bool formatVisible = formatCombo && formatCombo->isVisible();
+        Print(threadOk ? QStringLiteral("[ OK ] general dialog exposes thread selector (items=%1, current=%2)")
+                             .arg(threadCombo->count()).arg(threadCombo->currentText())
+                       : QStringLiteral("[FAIL] general thread selector"));
+        Q_UNUSED(formatVisible)
+        genDlg.grab().save(outDir + QStringLiteral("/10_compress_general.png"));
+        genDlg.close();
         dlg.grab().save(outDir + QStringLiteral("/09_compress_multi.png"));
         dlg.close();
     }
@@ -817,6 +1062,9 @@ int main(int argc, char* argv[])
 
     if (args.contains(QStringLiteral("--refresh-probe")))
         return RunRefreshProbe();
+
+    if (args.contains(QStringLiteral("--speed-probe")))
+        return RunSpeedProbe();
 
     if (args.indexOf(QStringLiteral("--uiprobe")) > 0)
     {

@@ -32,7 +32,8 @@
     "openFolderAfterExtract": true,
     "deleteToRecycleBin": true,
     "showHiddenFiles": false,
-    "askBeforeOverwrite": true
+    "askBeforeOverwrite": true,
+    "compressionThreads": 0
   },
 
   "ui": {

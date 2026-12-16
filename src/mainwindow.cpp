@@ -532,9 +532,13 @@ QWidget* MainWindow::BuildTopBar()
 
     menu->addAction(tr("关于"), this, [this] {
         AppConfig& cfg = AppConfig::Instance();
+        const QString company = cfg.company.trimmed().isEmpty() ? tr("未设置") : cfg.company.trimmed();
         QMessageBox::about(this, tr("关于 %1").arg(cfg.productName),
-                           tr("<h3>%1 %2</h3><p>%3</p><p style='color:#6B7280'>当前形态：%4</p>")
-                               .arg(cfg.productName, cfg.version, cfg.aboutText,
+                           tr("<h3>%1 %2</h3>"
+                              "<p>%3</p>"
+                              "<p>公司：%4</p>"
+                              "<p style='color:#6B7280'>当前形态：%5</p>")
+                               .arg(cfg.productName, cfg.version, cfg.aboutText, company,
                                     cfg.IsGeneral() ? tr("通用版") : tr("定制版")));
     });
     menu->addSeparator();
@@ -749,6 +753,9 @@ void MainWindow::BuildStatusBar()
     m_pStatusProgress->setFixedWidth(180);
     m_pStatusProgress->setRange(0, 100);
     m_pStatusProgress->setTextVisible(false);
+    m_pStatusProgress->setCursor(Qt::PointingHandCursor);
+    m_pStatusProgress->setToolTip(tr("点击重新打开进度窗口"));
+    m_pStatusProgress->installEventFilter(this);
     m_pStatusProgress->hide();
     bar->addWidget(m_pStatusProgress);
 
@@ -1325,14 +1332,9 @@ void MainWindow::RunTask(const ArchiveTask& task)
 
     m_currentTask = task;
     m_progressDialogShown = false;
+    m_lastProgress = TaskProgressInfo();
 
-    if (!m_pProgressDlg)
-    {
-        m_pProgressDlg = new SevenZipCoreExecDlg(this);
-        connect(m_pProgressDlg, &SevenZipCoreExecDlg::CancelRequested, this, [] {
-            ArchiveService::Instance().Cancel();
-        });
-    }
+    m_pProgressDlg = EnsureProgressDialog();
     m_pProgressDlg->BeginTask(task);
 
     ArchiveService::Instance().Start(task);
@@ -1347,6 +1349,40 @@ void MainWindow::RunTask(const ArchiveTask& task)
         m_pProgressDlg->show();
         m_pProgressDlg->raise();
     });
+}
+
+SevenZipCoreExecDlg* MainWindow::EnsureProgressDialog()
+{
+    if (!m_pProgressDlg)
+    {
+        m_pProgressDlg = new SevenZipCoreExecDlg(this);
+        connect(m_pProgressDlg, &SevenZipCoreExecDlg::CancelRequested, this, [] {
+            ArchiveService::Instance().Cancel();
+        });
+        connect(m_pProgressDlg, &SevenZipCoreExecDlg::MovedToBackground, this, [this] {
+            ShowToast(tr("已转入后台运行 · 点击状态栏进度条可重新打开"));
+        });
+    }
+    return m_pProgressDlg;
+}
+
+void MainWindow::ShowProgressDialog()
+{
+    if (!ArchiveService::Instance().IsBusy())
+        return;
+
+    m_pProgressDlg = EnsureProgressDialog();
+    m_progressDialogShown = true;
+
+    // 状态栏文案复位：后台期间它停在"已转入后台运行…"的提示上，恢复后要切回当前动作
+    m_pStatusLabel->setStyleSheet(QString());
+    m_pStatusLabel->setText(m_currentTask.kind == ArchiveTask::Kind::Extract ? tr("正在解压…")
+                                                                             : tr("正在压缩…"));
+
+    m_pProgressDlg->ApplyProgress(m_lastProgress);   // 后台期间界面可能未刷新，先补齐最新数据
+    m_pProgressDlg->show();
+    m_pProgressDlg->raise();
+    m_pProgressDlg->activateWindow();
 }
 
 void MainWindow::OnTaskStarted(const ArchiveTask& task)
@@ -1365,6 +1401,8 @@ void MainWindow::OnTaskStarted(const ArchiveTask& task)
 
 void MainWindow::OnTaskProgress(const TaskProgressInfo& info)
 {
+    m_lastProgress = info;
+
     if (info.total > 0)
     {
         m_pStatusProgress->setRange(0, 100);
@@ -1875,6 +1913,13 @@ void MainWindow::keyPressEvent(QKeyEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    // 点击状态栏进度条 = 重新打开后台运行的进度窗口
+    if (watched == m_pStatusProgress && event->type() == QEvent::MouseButtonRelease)
+    {
+        ShowProgressDialog();
+        return true;
+    }
+
     // 文件列表尺寸变化时，同步加载遮罩的几何位置
     if (watched == m_pTreeView && event->type() == QEvent::Resize && m_pLoadingOverlay)
     {

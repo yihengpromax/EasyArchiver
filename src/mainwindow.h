@@ -54,6 +54,9 @@ public:
     //! 进入指定目录（供命令行参数 / 自检使用）
     void OpenDirectory(const QString& path);
 
+    //! 重新显示后台运行中的进度窗口
+    void ShowProgressDialog();
+
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
@@ -107,6 +110,7 @@ private:
     bool        AllSelectedAreArchives() const;
 
     void RunTask(const ArchiveTask& task);
+    SevenZipCoreExecDlg* EnsureProgressDialog();
     void CompressPaths(const QStringList& sources, const QString& defaultArchive);
     void ExtractArchive(const QString& archivePath, const QString& outDir, bool askDialog);
     void ShowArchiveInfo(const QString& archivePath);
@@ -189,6 +193,7 @@ private:
     SevenZipCoreExecDlg* m_pProgressDlg = nullptr;
     ArchiverInfoDlg*     m_pInfoDlg = nullptr;
     bool            m_progressDialogShown = false;
+    TaskProgressInfo m_lastProgress;   // 最近一次进度快照：从后台恢复时补齐界面数据
 };
 
 #endif // MAINWINDOW_H
