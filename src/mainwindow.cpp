@@ -1497,19 +1497,24 @@ void MainWindow::OnTreeContextMenu(const QPoint& pos)
         const QString path = m_pProxy->data(index, Qt::UserRole + 1).toString();
         const QFileInfo info(path);
 
+        // 多选时右键作用于整个选中集合；右键落在未选中项上则只针对该项
+        QStringList targets = SelectedPaths();
+        if (!targets.contains(path))
+            targets = QStringList{ path };
+
         if (info.isDir())
-            BuildDirMenu(&menu, path);
+            BuildDirMenu(&menu, path, targets);
         else if (IsArchiveFile(path))
-            BuildArchiveMenu(&menu, path);
+            BuildArchiveMenu(&menu, path, targets);
         else
-            BuildFileMenu(&menu, path);
+            BuildFileMenu(&menu, path, targets);
     }
 
     if (!menu.isEmpty())
         menu.exec(m_pTreeView->viewport()->mapToGlobal(pos));
 }
 
-void MainWindow::BuildArchiveMenu(QMenu* menu, const QString& path)
+void MainWindow::BuildArchiveMenu(QMenu* menu, const QString& path, const QStringList& targets)
 {
     const QFileInfo info(path);
     const QString name = info.completeBaseName();
@@ -1553,60 +1558,61 @@ void MainWindow::BuildArchiveMenu(QMenu* menu, const QString& path)
         ShowToast(tr("正在校验：%1").arg(QFileInfo(path).fileName()));
     });
 
-    AppendCommonActions(menu, path);
+    AppendCommonActions(menu, path, targets);
 }
 
-void MainWindow::BuildFileMenu(QMenu* menu, const QString& path)
+void MainWindow::BuildFileMenu(QMenu* menu, const QString& path, const QStringList& targets)
 {
-    const QFileInfo info(path);
-    const QString zipName = info.completeBaseName() + AppConfig::Instance().ActiveExtension();
+    const QString formatKey = AppConfig::Instance().ActiveFormatKey();
+    const QString zipName = QFileInfo(CompressDlg::SuggestArchivePathFor(targets, formatKey)).fileName();
 
     menu->addAction(Icons::Normal(Icons::Glyph::Open, 16), tr("打开"), this, [path] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     });
     menu->addSeparator();
 
-    menu->addAction(Icons::Accent(Icons::Glyph::Compress, 16), tr("添加到压缩包…"), this, [this, path, zipName] {
-        CompressPaths(QStringList{ path }, QFileInfo(path).absolutePath() + QLatin1Char('/') + zipName);
+    // 多选时把整个选中集合都打进同一个包
+    menu->addAction(Icons::Accent(Icons::Glyph::Compress, 16), tr("添加到压缩包…"), this, [this, targets] {
+        CompressPaths(targets, QString());
     });
 
-    menu->addAction(tr("添加到 %1").arg(zipName), this, [this, path, zipName] {
+    menu->addAction(tr("添加到 %1").arg(zipName), this, [this, targets, formatKey] {
         ArchiveTask task;
         task.kind = ArchiveTask::Kind::Compress;
-        task.sources = QStringList{ path };
-        task.archivePath = QFileInfo(path).absolutePath() + QLatin1Char('/') + zipName;
-        task.formatKey = AppConfig::Instance().ActiveFormatKey();
+        task.sources = targets;
+        task.archivePath = CompressDlg::SuggestArchivePathFor(targets, formatKey);
+        task.formatKey = formatKey;
         task.password.clear();
         RunTask(task);
     });
 
-    AppendCommonActions(menu, path);
+    AppendCommonActions(menu, path, targets);
 }
 
-void MainWindow::BuildDirMenu(QMenu* menu, const QString& path)
+void MainWindow::BuildDirMenu(QMenu* menu, const QString& path, const QStringList& targets)
 {
-    const QFileInfo info(path);
-    const QString zipName = info.fileName() + AppConfig::Instance().ActiveExtension();
+    const QString formatKey = AppConfig::Instance().ActiveFormatKey();
+    const QString zipName = QFileInfo(CompressDlg::SuggestArchivePathFor(targets, formatKey)).fileName();
 
     menu->addAction(Icons::Normal(Icons::Glyph::Open, 16), tr("打开"), this, [this, path] {
         NavigateTo(path);
     });
     menu->addSeparator();
 
-    menu->addAction(Icons::Accent(Icons::Glyph::Compress, 16), tr("压缩为 %1").arg(zipName), this, [this, path, zipName] {
+    menu->addAction(Icons::Accent(Icons::Glyph::Compress, 16), tr("压缩为 %1").arg(zipName), this, [this, targets, formatKey] {
         ArchiveTask task;
         task.kind = ArchiveTask::Kind::Compress;
-        task.sources = QStringList{ path };
-        task.archivePath = QFileInfo(path).absolutePath() + QLatin1Char('/') + zipName;
-        task.formatKey = AppConfig::Instance().ActiveFormatKey();
+        task.sources = targets;
+        task.archivePath = CompressDlg::SuggestArchivePathFor(targets, formatKey);
+        task.formatKey = formatKey;
         RunTask(task);
     });
 
-    menu->addAction(tr("添加到压缩包…"), this, [this, path] {
-        CompressPaths(QStringList{ path }, QString());
+    menu->addAction(tr("添加到压缩包…"), this, [this, targets] {
+        CompressPaths(targets, QString());
     });
 
-    AppendCommonActions(menu, path);
+    AppendCommonActions(menu, path, targets);
 }
 
 void MainWindow::BuildBlankMenu(QMenu* menu)
@@ -1621,16 +1627,23 @@ void MainWindow::BuildBlankMenu(QMenu* menu)
     });
 }
 
-void MainWindow::AppendCommonActions(QMenu* menu, const QString& path)
+void MainWindow::AppendCommonActions(QMenu* menu, const QString& path, const QStringList& targets)
 {
     menu->addSeparator();
-    menu->addAction(tr("复制路径"), this, [path] { QApplication::clipboard()->setText(QDir::toNativeSeparators(path)); });
+    menu->addAction(tr("复制路径"), this, [targets] {
+        QStringList native;
+        for (const QString& target : targets)
+            native << QDir::toNativeSeparators(target);
+        QApplication::clipboard()->setText(native.join(QLatin1Char('\n')));
+    });
 
     const bool mutablePath = !QDir(path).isRoot();
     menu->addAction(tr("重命名"), this, [this, path] { RenamePath(path); })->setEnabled(mutablePath);
-    menu->addAction(Icons::Normal(Icons::Glyph::Delete, 16), tr("删除"), this, [this, path] {
-        DeletePaths(QStringList{ path });
-    })->setEnabled(mutablePath);
+    menu->addAction(Icons::Normal(Icons::Glyph::Delete, 16),
+                    targets.size() > 1 ? tr("删除 %1 项").arg(targets.size()) : tr("删除"),
+                    this, [this, targets] {
+                        DeletePaths(targets);
+                    })->setEnabled(mutablePath);
 
     menu->addSeparator();
     menu->addAction(tr("属性"), this, [this, path] { ShowFileProperties(path); });

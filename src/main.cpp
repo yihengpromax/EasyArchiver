@@ -168,6 +168,39 @@ int RunSelfTest()
         if (cnItems.size() < 3)
             return Fail(QStringLiteral("中文路径 7z 条目数异常"));
         Print(QStringLiteral("[ OK ] read 7z with unicode entry names"));
+
+    // 多选文件压缩：多个文件应进入同一个压缩包
+    {
+        const QString multiDir = temp.filePath(QStringLiteral("multi"));
+        QDir().mkpath(multiDir);
+        const QString fileA = multiDir + QStringLiteral("/alpha.txt");
+        const QString fileB = multiDir + QStringLiteral("/beta.txt");
+        WriteFile(fileA, QByteArray("alpha"));
+        WriteFile(fileB, QByteArray("beta"));
+
+        const QString multiArc = temp.filePath(QStringLiteral("multi.zip"));
+        if (!archiver->Compress(std::vector<std::string>{ Utf8(fileA), Utf8(fileB) },
+                                Utf8(multiArc), bit7z::BitFormat::Zip, ""))
+            return Fail(QStringLiteral("多文件压缩失败"));
+
+        std::string mMeta;
+        std::vector<std::string> mItems;
+        if (!archiver->ReadArchive(Utf8(multiArc), mMeta, mItems, "") || mItems.size() != 2)
+            return Fail(QStringLiteral("多文件压缩条目数异常：%1").arg(mItems.size()));
+
+        bool hasAlpha = false;
+        bool hasBeta = false;
+        for (const std::string& info : mItems)
+        {
+            const QString text = QString::fromUtf8(info.c_str(), static_cast<int>(info.size()));
+            if (text.contains(QStringLiteral("alpha.txt"))) hasAlpha = true;
+            if (text.contains(QStringLiteral("beta.txt")))  hasBeta = true;
+        }
+        if (!hasAlpha || !hasBeta)
+            return Fail(QStringLiteral("多文件压缩缺少条目"));
+
+        Print(QStringLiteral("[ OK ] compress multiple files into one archive"));
+    }
     }
 
     // ---------------------------------------------------------------- 覆盖策略
@@ -683,6 +716,35 @@ int RunUiProbe(const QString& outDir)
 
         window.OpenDirectory(QDir::homePath());
         settle(250);
+    }
+
+    // ---------------------------------------------------------------- 默认形态 & 多选压缩
+    {
+        const QString defaultMode = AppConfig::Instance().defaultEdition;
+        Print(QStringLiteral("[ %1 ] default edition = %2")
+                  .arg(defaultMode.compare(QStringLiteral("custom"), Qt::CaseInsensitive) == 0
+                           ? QStringLiteral("INFO") : QStringLiteral("OK"))
+                  .arg(defaultMode));
+
+        QTemporaryDir multiDir;
+        WriteFile(multiDir.filePath(QStringLiteral("one.txt")), QByteArray("1"));
+        WriteFile(multiDir.filePath(QStringLiteral("two.txt")), QByteArray("2"));
+
+        CompressDlg dlg(&window);
+        dlg.SetSources(QStringList{ multiDir.filePath(QStringLiteral("one.txt")),
+                                    multiDir.filePath(QStringLiteral("two.txt")) });
+        const ArchiveTask task = dlg.Task();
+        const QString folderName = QFileInfo(multiDir.path()).fileName();
+        const bool ok = task.sources.size() == 2 &&
+                        QFileInfo(task.archivePath).fileName().startsWith(folderName);
+        Print(ok ? QStringLiteral("[ OK ] multi-select compress dialog (2 sources -> %1)")
+                       .arg(QFileInfo(task.archivePath).fileName())
+                 : QStringLiteral("[FAIL] multi-select compress dialog: sources=%1 archive=%2")
+                       .arg(task.sources.size()).arg(task.archivePath));
+        dlg.show();
+        settle(200);
+        dlg.grab().save(outDir + QStringLiteral("/09_compress_multi.png"));
+        dlg.close();
     }
 
     // 指令输入条截图

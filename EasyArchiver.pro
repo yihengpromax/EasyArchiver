@@ -92,11 +92,12 @@ LIBS += -lOleAut32 -lUser32 -lShell32
 # ---------------------------------------------------------------------------
 #  Windows 可执行文件信息
 # ---------------------------------------------------------------------------
+VERSION = 1.0.0.0
 RC_ICONS = $$PWD/res/app.ico
 QMAKE_TARGET_PRODUCT     = EasyArchiver
-QMAKE_TARGET_DESCRIPTION = "EasyArchiver - 轻量压缩解压工具"
-QMAKE_TARGET_COMPANY     = EasyArchiver
-QMAKE_TARGET_COPYRIGHT   = "Copyright (C) EasyArchiver"
+QMAKE_TARGET_DESCRIPTION = "EasyArchiver 2026"
+QMAKE_TARGET_COMPANY     = YIHENG
+QMAKE_TARGET_COPYRIGHT   = "Copyright (C) 2026 YIHENG"
 
 # Default rules for deployment.
 qnx: target.path = /tmp/$${TARGET}/bin

@@ -362,15 +362,15 @@ QStringList CompressDlg::Sources() const
     return list;
 }
 
-void CompressDlg::SuggestArchivePath()
+QString CompressDlg::SuggestArchivePathFor(const QStringList& sources, const QString& formatKey)
 {
-    const QStringList sources = Sources();
     if (sources.isEmpty())
-        return;
+        return {};
 
-    AppConfig& cfg = AppConfig::Instance();
+    const AppConfig& cfg = AppConfig::Instance();
+    const QString fmt = formatKey.isEmpty() ? cfg.ActiveFormatKey() : formatKey;
     const QString ext = cfg.IsGeneral()
-                            ? QLatin1Char('.') + ArchiveTypes::ExtensionFor(m_pFormatCombo->currentData().toString())
+                            ? QLatin1Char('.') + ArchiveTypes::ExtensionFor(fmt)
                             : cfg.customExtension;
 
     QString baseDir;
@@ -384,6 +384,7 @@ void CompressDlg::SuggestArchivePath()
     }
     else
     {
+        // 多选：用"所在文件夹名"命名，和资源管理器多选压缩的习惯一致
         baseDir = QFileInfo(sources.first()).absolutePath();
         baseName = QFileInfo(baseDir).fileName();
         if (baseName.isEmpty())
@@ -397,8 +398,20 @@ void CompressDlg::SuggestArchivePath()
         candidate = QDir(baseDir).filePath(QStringLiteral("%1 (%2)%3").arg(baseName).arg(index).arg(ext));
         ++index;
     }
+    return candidate;
+}
 
-    m_pArchiveEdit->setText(QDir::toNativeSeparators(candidate));
+void CompressDlg::SuggestArchivePath()
+{
+    const QStringList sources = Sources();
+    if (sources.isEmpty())
+        return;
+
+    QString formatKey = m_pFormatCombo->currentData().toString();
+    if (formatKey.isEmpty())
+        formatKey = AppConfig::Instance().ActiveFormatKey();
+
+    m_pArchiveEdit->setText(QDir::toNativeSeparators(SuggestArchivePathFor(sources, formatKey)));
 }
 
 void CompressDlg::BrowseOutput()

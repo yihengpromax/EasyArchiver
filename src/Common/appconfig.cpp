@@ -78,7 +78,7 @@ void AppConfig::SetDefaults()
     fontFamily  = QStringLiteral("Microsoft YaHei UI");
     fontSize    = 9;
 
-    edition = Edition::Custom;
+    edition = Edition::General;
 }
 
 void AppConfig::Load()
@@ -139,6 +139,7 @@ void AppConfig::ApplyJson(const QJsonObject& root)
 
     str("edition", "unlockKeyword", unlockKeyword);
     str("edition", "lockKeyword", lockKeyword);
+    str("edition", "default", defaultEdition);
     flag("edition", "allowUnlock", allowUnlock);
 
     str("custom", "extension", customExtension);
@@ -177,18 +178,15 @@ void AppConfig::ApplyJson(const QJsonObject& root)
 
 void AppConfig::LoadUserState()
 {
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, company, productName);
-    const QString mode = settings.value(QStringLiteral("edition/mode"), QStringLiteral("custom")).toString();
-    edition = (mode.compare(QStringLiteral("general"), Qt::CaseInsensitive) == 0 && allowUnlock)
-                  ? Edition::General
-                  : Edition::Custom;
+    // 形态不再跨启动记忆：每次启动都回到配置里的默认形态（默认通用版）。
+    // 客户需要"打开即定制版"时把配置里的 edition.default 改成 "custom" 即可。
+    const bool wantCustom = defaultEdition.compare(QStringLiteral("custom"), Qt::CaseInsensitive) == 0;
+    edition = (wantCustom || !allowUnlock) ? Edition::Custom : Edition::General;
 }
 
 void AppConfig::SaveUserState() const
 {
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, company, productName);
-    settings.setValue(QStringLiteral("edition/mode"),
-                      edition == Edition::General ? QStringLiteral("general") : QStringLiteral("custom"));
+    // 保留接口：形态只在当前会话内有效，故意不落盘
 }
 
 void AppConfig::SetEdition(Edition e, bool persist)
@@ -198,9 +196,8 @@ void AppConfig::SetEdition(Edition e, bool persist)
     if (edition == e)
         return;
 
+    Q_UNUSED(persist)   // 形态只在当前会话生效，不写配置
     edition = e;
-    if (persist)
-        SaveUserState();
 }
 
 QString AppConfig::ActiveExtension() const

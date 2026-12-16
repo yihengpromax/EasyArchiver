@@ -1,7 +1,7 @@
 {
   "product": {
     "name": "EasyArchiver",
-    "company": "YH",
+    "company": "YIHENG",
     "version": "1.0.0",
     "windowTitle": "EasyArchiver 压缩工具",
     "about": "轻量压缩解压工具：拖拽文件夹即可打包，双击压缩包即可解开。"
@@ -10,7 +10,8 @@
   "edition": {
     "unlockKeyword": "gen",
     "lockKeyword": "cus",
-    "allowUnlock": true
+    "allowUnlock": true,
+    "default": "general"
   },
 
   "custom": {

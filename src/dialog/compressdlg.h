@@ -32,6 +32,9 @@ public:
     static bool Ask(QWidget* parent, const QStringList& sources,
                     const QString& defaultArchive, ArchiveTask* task);
 
+    //! 按源列表推导一个不重名的输出压缩包路径（单选按名、多选按所在文件夹名）
+    static QString SuggestArchivePathFor(const QStringList& sources, const QString& formatKey);
+
 protected:
     void showEvent(QShowEvent* event) override;
 

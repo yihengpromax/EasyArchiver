@@ -2,8 +2,8 @@
 
 一个 Windows 桌面压缩解压工具，编译产物是**单个 exe**，双击即可用，不需要安装、不依赖 Qt 运行库和 7z.dll。
 
+- **通用版**（启动默认形态）：不限格式、功能完整（ZIP / 7Z / TAR / GZ / BZ2 / XZ / RAR 等）
 - **定制版**：只处理指定后缀的压缩包（默认 `.fwpkg`，内容为 7z 格式），界面精简，适合直接交付给客户
-- **通用版**：不限格式、功能完整（ZIP / 7Z / TAR / GZ / BZ2 / XZ / RAR 等）
 
 ---
 
@@ -28,12 +28,13 @@ dist/EasyArchiver.exe
 | F5 | 刷新 |
 | Ctrl + Shift + G | 唤出指令输入条（输入 gen / cus 切换版本） |
 
-**切换定制版 / 通用版**
+**切换定制版 / 通用版（启动默认通用版）**
 
+- 启动形态由配置 `edition.default` 决定，出厂是 `"general"`；切换只在当前会话有效，**重启后回到默认形态**（不写注册表，避免上次状态残留）
 - 菜单：「更多」→「切换到通用版」/「切换到定制版」，菜单文本会随当前形态自动变化
 - 隐藏指令：按 `Ctrl+Shift+G` 唤出指令输入条，输入 `gen` 回车进通用版，输入 `cus` 回车回定制版（`Esc` 取消，输错提示"指令无效"）
 - 指令输入条是独立输入框，不受列表键盘搜索、输入法或焦点位置影响
-- 配置里 `"edition": { "allowUnlock": false }` 时，菜单项隐藏、指令也失效
+- 配置里 `"edition": { "allowUnlock": false }` 时锁死为定制版：菜单项隐藏、指令也失效
 
 ---
 
@@ -48,7 +49,7 @@ dist/EasyArchiver.exe
 {
   "product": {
     "name": "EasyArchiver",        // 产品名（标题栏 / 关于）
-    "company": "YH",               // 公司名（配置与数据目录）
+    "company": "YIHENG",           // 公司名（配置与数据目录）
     "version": "1.0.0",
     "windowTitle": "EasyArchiver 压缩工具",
     "about": "轻量压缩解压工具：拖拽文件夹即可打包，双击压缩包即可解开。"
@@ -56,7 +57,8 @@ dist/EasyArchiver.exe
   "edition": {
     "unlockKeyword": "gen",        // 指令输入框里输这个解锁通用版
     "lockKeyword": "cus",          // 指令输入框里输这个回到定制版
-    "allowUnlock": true            // false = 锁死定制版，菜单和指令都失效
+    "allowUnlock": true,           // false = 锁死定制版，菜单和指令都失效
+    "default": "general"           // 启动默认形态：general（默认）/ custom
   },
   "custom": {
     "extension": ".fwpkg",         // 定制版只认这个后缀
@@ -99,11 +101,14 @@ dist/EasyArchiver.exe
 
 **彻底锁死成定制版**：`"edition": { "allowUnlock": false }`，隐藏指令也会失效（界面本来就没有切换入口）。
 
+**客户拿到 exe 打开即定制版**：`"edition": { "default": "custom" }`，不用敲指令，启动就是定制形态。
+
 ---
 
 ## 3. 功能清单
 
 - 文件浏览器：快速访问、驱动盘、路径下拉、当前目录搜索、双击进入、回收站删除、重命名、属性；打开大文件夹时显示加载遮罩（不卡界面）
+- 多选：压缩（工具栏 / 右键菜单 / 拖拽）都把**选中的全部文件**打进同一个压缩包，右键「删除 / 复制路径」同样作用于整个选中集合
 - 压缩：多选/多文件夹混合打包、格式、压缩级别（0-9）、密码、追加到已有压缩包、完成后打开目录
 - 解压：目标目录、同名子目录、覆盖/跳过/保留两者、密码、批量解压
 - 压缩包信息：条目表（名称/大小/压缩后/CRC）、筛选、排序
@@ -180,6 +185,8 @@ tools\build_static.bat
 rem 产物：dist\EasyArchiver.exe
 ```
 
+> **发布前同步版本号**：exe 文件属性里的版本来自 `EasyArchiver.pro` 的 `VERSION`（如 `1.0.0.0`），关于/标题栏/`--version` 来自 `res/appconfig.json` 的 `product.version`（如 `1.0.0`）；公司名同理：`.pro` 的 `QMAKE_TARGET_COMPANY` 与配置的 `product.company` 一起改。注意 `QMAKE_TARGET_DESCRIPTION` 目前用 ASCII（rc 编译器按 ANSI 解 UTF-8 会把中文描述弄成乱码）。
+
 日常调试可以用动态 Qt 快速构建：`tools\build_dynamic.bat`，产物在 `dist_shared\EasyArchiver.exe`（需要 Qt DLL，不会覆盖 `dist\` 里的交付版）。
 
 > **为什么必须重编 bit7z**
@@ -213,6 +220,6 @@ EasyArcProgress::BindCompressor(compressor);   // ← 新增，仅一行
 
 **ZIP 密码限制**：7-Zip 的 ZIP 加密只支持 ASCII 可打印字符（非 ASCII 密码会创建失败），对话框会提前拦截并提示改用 7Z 格式；7Z / `.fwpkg` 支持中文与 emoji 密码。
 
-**7z.dll**：首次运行从 exe 资源释放到 `%LOCALAPPDATA%\YH\EasyArchiver\7z-<内容哈希>.dll`；若 exe 旁边存在 `7z.dll` 则优先用外部的（方便现场换 7-Zip 版本）。
+**7z.dll**：首次运行从 exe 资源释放到 `%LOCALAPPDATA%\YIHENG\EasyArchiver\7z-<内容哈希>.dll`；若 exe 旁边存在 `7z.dll` 则优先用外部的（方便现场换 7-Zip 版本）。
 
 **加密包**：需要密码时会提示，并回填到解压对话框。

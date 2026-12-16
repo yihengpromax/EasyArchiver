@@ -22,7 +22,9 @@ enum class Edition
  * 配置来源优先级（后者覆盖前者）：
  *   1. 编译进 exe 的 :/config/appconfig.json
  *   2. exe 同目录下的 appconfig.json（现场改配置，免重新编译）
- *   3. QSettings（用户运行时状态，例如是否已解锁通用版）
+ *
+ * 形态切换（gen / cus / 菜单）只在当前会话生效，每次启动都回到
+ * edition.default 指定的默认形态（默认 general）。
  */
 class AppConfig
 {
@@ -41,6 +43,7 @@ public:
     QString unlockKeyword;    // 输入该指令解锁通用版
     QString lockKeyword;      // 输入该指令回退定制版
     bool    allowUnlock;      // 是否允许切换（部分客户需要锁死）
+    QString defaultEdition;   // 启动默认形态："general"（默认）或 "custom"
 
     // ---------------------------------------------------------------- 定制版规则
     QString customExtension;      // 目标后缀，如 ".zip" / ".qlpkg"

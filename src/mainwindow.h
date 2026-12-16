@@ -116,11 +116,11 @@ private:
     void CreateFolderHere();
     void CopyToClipboard(const QString& text);
     void BuildContextMenu(QMenu* menu, const QModelIndex& index);
-    void BuildArchiveMenu(QMenu* menu, const QString& path);
-    void BuildFileMenu(QMenu* menu, const QString& path);
-    void BuildDirMenu(QMenu* menu, const QString& path);
+    void BuildArchiveMenu(QMenu* menu, const QString& path, const QStringList& targets);
+    void BuildFileMenu(QMenu* menu, const QString& path, const QStringList& targets);
+    void BuildDirMenu(QMenu* menu, const QString& path, const QStringList& targets);
     void BuildBlankMenu(QMenu* menu);
-    void AppendCommonActions(QMenu* menu, const QString& path);
+    void AppendCommonActions(QMenu* menu, const QString& path, const QStringList& targets);
 
     void SwitchEdition(bool general);
     void SubmitCommand(const QString& text);
