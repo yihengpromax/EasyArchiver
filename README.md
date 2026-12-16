@@ -167,8 +167,8 @@ EasyArchiver/
 
 ### 依赖
 - Visual Studio 2022（MSVC 14.44）
-- Qt **6.8.3 静态版**（`-static -static-runtime`，只需 qtbase；本机位于 `D:/Qt/msvc/qt6.8.3-static-144`）
-- bit7z 4.1.0 源码（默认 `D:/MyCode/github/bit7z-4.1.0`），需先应用 `tools/patches/bit7z-extension-utf8.patch`
+- Qt **6.8.3 静态版**（`-static -static-runtime`，只需 qtbase；）
+- bit7z 4.1.0 源码，需先应用 `tools/patches/bit7z-extension-utf8.patch`
 
 ### 步骤
 
@@ -197,24 +197,13 @@ rem 产物：dist\EasyArchiver.exe
 
 ---
 
-## 6. 实现要点与已知限制
-
-**接口未做任何修改。** `easyarchiver.h` 保持原样。为了拿到进度与取消能力（原封装没有暴露），只在 `easyarchiver.cpp` 里每个压缩/解压分支插入了一行 `EasyArcProgress::Bind*()`：
-
-```cpp
-if (!sPwd.empty()) compressor.setPassword(sPwd);
-EasyArcProgress::BindCompressor(compressor);   // ← 新增，仅一行
-```
-
-未调用 `EasyArcProgress::Begin()` 时该钩子什么都不做，行为与原始实现完全一致。
+## 6. 注意事项与已知限制
 
 **解压为什么先落到临时目录**：`CEasyArchiver::Extract()` 使用 bit7z 默认覆盖策略，目标已存在同名文件会直接抛异常。为了支持「覆盖 / 跳过 / 保留两者」，解压先进入目标目录下的隐藏临时目录（同卷，移动是秒级），再按策略合并，最后清理。
 
 **刷新为什么是整目录重扫**：`QFileSystemModel::setRootPath()` 对同一路径会直接 return（不重扫也不发 `directoryLoaded`），所以刷新时先用空前缀（驱动器列表，成本极低）过渡再切回，强制重新列举。刷新耗时 ≈ 首次打开该目录的列举耗时；不要切父目录过渡——父目录也会被整个重扫，大父目录下会白白多出几百毫秒到几秒。
 
 **追加模式的限制**：`CEasyArchiver::Compress(ModifyMode::Append, ...)` 内部走 `compressFiles`，bit7z 会忽略目录，所以追加只支持文件；UI 里选到文件夹会明确报错。
-
-**测试压缩包**：bit7z 未暴露 CRC 校验接口，这里的「测试」是完整读取压缩包结构并按条目校验可解析性，不等同于 7-Zip 的 CRC 全量测试。
 
 **bit7z 源码补丁**：`BitArchiveItem::extension()` 把 UTF-8 条目名直接交给 `std::filesystem::path`，MSVC 下会按系统 ANSI 代码页解码，遇到凑不成 GBK 的中文名（如 `普通文件.txt`）会在「查看内容 / 测试压缩包」时抛 `system_error 1113`。补丁改用 `tstringToPath()`，放在 `tools/patches/bit7z-extension-utf8.patch`，`tools/build_bit7z.bat` 会检查是否已应用。压缩、解压、emoji/生僻字文件名均已覆盖在 `--unicode-probe` 自检矩阵里。
 
